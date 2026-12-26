@@ -1,0 +1,16 @@
+fastapi
+uvicorn
+sqlalchemy[asyncio]
+asyncpg
+psycopg2-binary
+alembic
+celery
+redis
+passlib[argon2]
+python-dotenv
+httpx
+pydantic-settings
+python-multipart
+packaging
+pytest
+pytest-asyncio

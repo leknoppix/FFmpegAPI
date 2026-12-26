@@ -1,0 +1,16 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(docker compose *)",
+      "Bash(docker *)",
+      "Bash(pytest *)",
+      "Bash(python3 *)",
+      "Bash(ls *)",
+      "Bash(cat *)",
+      "Bash(grep *)",
+      "Bash(node ~/.claude/skills/security-audit/*)",
+      "Bash(node ~/.claude/skills/security-audit/* --*)",
+      "Bash(node ~/.claude/skills/security-audit/* --*)"
+    ]
+  }
+}
