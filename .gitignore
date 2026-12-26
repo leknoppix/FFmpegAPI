@@ -90,6 +90,9 @@ dmypy.json
 # graphify outputs
 graphify-out/
 
+# Claude Code local configuration
+.claude/
+
 # OS
 .idea/
 *.sln
