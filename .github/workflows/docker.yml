@@ -3,11 +3,6 @@ name: Publication Docker image
 on:
   push:
     branches: [main]
-    paths:
-      - 'Dockerfile'
-      - '.github/workflows/docker.yml'
-      - 'app/**'
-      - 'tests/**'
   pull_request:
     branches: [main]
 
