@@ -378,4 +378,4 @@ docker compose up -d --build
 
 ## License
 
-This project is provided as-is. See the specification document `cahier-des-charges-audio-converter-cloudconvert-compatible-v1.3.md` for details.
+This project is provided as-is. See the specification document `cahier-des-charges-audio-converter-cloudconvert-compatible-v1.3.md` for details.# CI Trigger - sam. 26 déc. 2026 19:33:11 CET
