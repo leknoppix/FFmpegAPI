@@ -71,19 +71,14 @@ async def upload_file(
         }]
     }
 
-    # Find convert task
-    convert_task = None
-    for t in job.tasks:
-        if t.operation == "convert":
-            convert_task = t
-            break
-
-    if convert_task:
-        convert_task.status = "processing"
-        convert_task.started_at = datetime.utcnow()
-        output_format = convert_task.output_format or "mp3"
-
-        # Trigger Celery async conversion
+    # Trigger one worker for all convert tasks declared by the job. The worker
+    # produces each requested output and fills the corresponding export result.
+    convert_tasks = [t for t in job.tasks if t.operation == "convert"]
+    if convert_tasks:
+        for convert_task in convert_tasks:
+            convert_task.status = "processing"
+            convert_task.started_at = datetime.utcnow()
+        output_format = convert_tasks[0].output_format or "mp3"
         celery_result = convert_audio_task.delay(job_id, str(input_path), output_format)
 
     await db.commit()

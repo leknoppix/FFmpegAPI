@@ -100,8 +100,7 @@ def get_sync_session():
 
 @shared_task(name="app.workers.tasks.convert_audio_task")
 def convert_audio_task(job_id: str, input_path: str, output_format: str) -> dict:
-    """Convert an audio file using FFmpeg."""
-    # Validate output_format against allowlist to prevent path traversal / arbitrary extensions
+    """Convert all audio outputs declared by a job using FFmpeg."""
     if not is_safe_output_format(output_format):
         return {"status": "failed", "error": f"Invalid output format: {output_format}. Allowed: mp3, wav, ogg, flac, m4a, aac, opus"}
     if not is_safe_job_id(job_id):
@@ -109,106 +108,134 @@ def convert_audio_task(job_id: str, input_path: str, output_format: str) -> dict
 
     from datetime import datetime
     from pathlib import Path
+    from urllib.parse import quote
 
     upload_dir = Path(settings.local_storage_path) / "audio_uploads"
     upload_dir.mkdir(parents=True, exist_ok=True)
-
     input_file = Path(input_path)
-    output_path = upload_dir / f"{job_id}.{output_format}"
-
-    # Get DB session
     db = get_sync_session()
+    job = None
 
     try:
         job = db.query(Job).get(job_id)
         if job is None:
             return {"status": "failed", "error": "Job not found"}
 
-        # Update job status to processing
-        job = db.query(Job).get(job_id)
-        if job:
-            job.status = "processing"
-            job.ended_at = None
-            for task in job.tasks:
+        def mark_error(message: str) -> dict:
+            if job is not None:
+                job.status = "error"
+                job.ended_at = datetime.utcnow()
+                for task in job.tasks:
+                    task.status = "error"
+                    task.ended_at = datetime.utcnow()
+                    task.message = message
+                db.commit()
+            return {"status": "failed", "error": message}
+
+        convert_tasks = [task for task in job.tasks if task.operation == "convert"]
+        # Keep compatibility with jobs created without task rows (unit/legacy use).
+        conversions = convert_tasks or [None]
+
+        job.status = "processing"
+        job.ended_at = None
+        for task in job.tasks:
+            if task.operation in {"convert", "export/url"}:
                 task.status = "processing"
                 task.ended_at = None
-            db.commit()
+        db.commit()
 
-        # Run FFmpeg conversion
-        result = subprocess.run(
-            ["ffmpeg", "-y", "-i", str(input_file), str(output_path)],
-            capture_output=True,
-            timeout=300,
-        )
+        output_files = []
+        output_paths = []
+        for convert_task in conversions:
+            fmt = (
+                (convert_task.output_format if convert_task is not None else None)
+                or output_format
+                or "mp3"
+            )
+            if not is_safe_output_format(fmt):
+                return mark_error(f"Invalid output format: {fmt}")
 
-        if result.returncode != 0:
-            error_msg = result.stderr.decode()[:500] if result.stderr else "Unknown error"
-            job = db.query(Job).get(job_id)
-            if job:
-                job.status = "error"
-                job.ended_at = datetime.utcnow()
-                for t in job.tasks:
-                    t.status = "error"
-                    t.ended_at = datetime.utcnow()
-                    t.message = error_msg
+            output_path = upload_dir / f"{job_id}.{fmt}"
+            if convert_task is not None:
+                convert_task.status = "processing"
+                convert_task.started_at = datetime.utcnow()
+                convert_task.ended_at = None
                 db.commit()
-            return {"status": "failed", "error": error_msg}
 
-        if not output_path.exists():
-            error_msg = "Output file was not created"
-            job = db.query(Job).get(job_id)
-            if job:
-                job.status = "error"
-                job.ended_at = datetime.utcnow()
-                for t in job.tasks:
-                    t.status = "error"
-                    t.ended_at = datetime.utcnow()
-                    t.message = error_msg
-                db.commit()
-            return {"status": "failed", "error": error_msg}
+            result = subprocess.run(
+                [
+                    "ffmpeg",
+                    "-y",
+                    "-i",
+                    str(input_file),
+                    "-map",
+                    "0:a:0",
+                    "-vn",
+                    str(output_path),
+                ],
+                capture_output=True,
+                timeout=300,
+            )
+            if result.returncode != 0:
+                error_msg = result.stderr.decode(errors="replace")[-2000:] if result.stderr else "Unknown error"
+                return mark_error(error_msg)
+            if not output_path.exists():
+                return mark_error("Output file was not created")
 
-        # Update to finished
-        job = db.query(Job).get(job_id)
-        if job:
-            job.status = "finished"
-            job.ended_at = datetime.utcnow()
-            for t in job.tasks:
-                t.status = "completed"
-                t.ended_at = datetime.utcnow()
-            db.commit()
+            file_result = {
+                "filename": output_path.name,
+                "size": output_path.stat().st_size,
+                "url": (
+                    f"{settings.app_base_url.rstrip('/')}/v2/convert/{job_id}/download"
+                    f"?output_format={quote(fmt, safe='')}"
+                ),
+            }
+            output_files.append(file_result)
+            output_paths.append(output_path)
+
+            if convert_task is not None:
+                convert_task.status = "completed"
+                convert_task.ended_at = datetime.utcnow()
+                for export_task in job.tasks:
+                    if export_task.operation != "export/url":
+                        continue
+                    input_names = export_task.input_names or []
+                    if isinstance(input_names, str):
+                        input_names = [input_names]
+                    aliases = {"m4a", "aac"} if fmt in {"m4a", "aac"} else {fmt}
+                    export_name = (export_task.name or "").lower()
+                    if convert_task.name in input_names or any(
+                        alias in export_name for alias in aliases
+                    ):
+                        export_task.status = "completed"
+                        export_task.ended_at = datetime.utcnow()
+                        export_task.result = {"files": [file_result]}
+
+        missing_exports = [
+            task for task in job.tasks
+            if task.operation == "export/url" and not task.result
+        ]
+        if missing_exports:
+            return mark_error("Export task result missing")
+
+        job.status = "finished"
+        job.ended_at = datetime.utcnow()
+        for task in job.tasks:
+            task.status = "completed"
+            task.ended_at = datetime.utcnow()
+        db.commit()
 
         return {
             "status": "completed",
-            "output_path": str(output_path),
-            "size": output_path.stat().st_size,
+            "output_path": str(output_paths[-1]),
+            "size": output_files[-1]["size"],
+            "files": output_files,
         }
 
     except subprocess.TimeoutExpired:
-        error_msg = "Conversion timed out"
-        job = db.query(Job).get(job_id)
-        if job:
-            job.status = "error"
-            job.ended_at = datetime.utcnow()
-            for t in job.tasks:
-                t.status = "error"
-                t.ended_at = datetime.utcnow()
-                t.message = error_msg
-            db.commit()
-        return {"status": "failed", "error": error_msg}
-
+        return mark_error("Conversion timed out")
     except Exception as e:
-        error_msg = str(e)
-        job = db.query(Job).get(job_id)
-        if job:
-            job.status = "error"
-            job.ended_at = datetime.utcnow()
-            for t in job.tasks:
-                t.status = "error"
-                t.ended_at = datetime.utcnow()
-                t.message = error_msg
-            db.commit()
-        return {"status": "failed", "error": error_msg}
-
+        return mark_error(str(e))
     finally:
         db.close()
 
@@ -220,34 +247,43 @@ def cleanup_expired_files() -> dict:
     if not upload_dir.exists():
         return {"deleted": 0}
 
-    cutoff = datetime.utcnow() - timedelta(hours=settings.default_file_retention_hours)
     deleted_count = 0
     db = get_sync_session()
 
     try:
         for f in upload_dir.iterdir():
-            if f.is_file():
-                # Check file age
-                mtime = datetime.utcfromtimestamp(f.stat().st_mtime)
-                if mtime < cutoff:
-                    try:
-                        # Extract job_id from filename if possible (job_id.ext or job_id.input_ext)
-                        filename = f.name
-                        job_id_part = filename.split('.')[0]
+            if not f.is_file():
+                continue
 
-                        # Try to find the job and mark tasks as expired
-                        job = db.query(Job).get(job_id_part)
-                        if job:
-                            for task in job.tasks:
-                                if task.status == "completed" or task.status == "finished":
-                                    task.status = "expired"
-                            db.commit()
+            filename = f.name
+            job_id_part = filename.split('.')[0]
+            job = db.query(Job).get(job_id_part)
+            is_temporary = ".input." in filename
 
-                        f.unlink()
-                        deleted_count += 1
-                    except Exception:
-                        db.rollback()
-                        pass
+            if is_temporary:
+                retention_hours = settings.temp_file_retention_hours
+            elif job is not None and job.status == "error":
+                retention_hours = settings.failed_file_retention_hours
+            else:
+                retention_hours = settings.default_file_retention_hours
+
+            cutoff = datetime.utcnow() - timedelta(hours=retention_hours)
+            mtime = datetime.utcfromtimestamp(f.stat().st_mtime)
+            if mtime >= cutoff:
+                continue
+
+            try:
+                f.unlink()
+                deleted_count += 1
+
+                # Mark completed tasks as expired when their job is known.
+                if job:
+                    for task in job.tasks:
+                        if task.status in {"completed", "finished"}:
+                            task.status = "expired"
+                    db.commit()
+            except Exception:
+                db.rollback()
         return {"deleted": deleted_count}
     finally:
         db.close()
