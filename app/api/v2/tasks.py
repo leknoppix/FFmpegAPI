@@ -16,6 +16,10 @@ from app.schemas.job import DataResponse
 router = APIRouter(tags=["v2 Tasks"])
 
 
+def _current_user(request: Request):
+    return getattr(request.state, "user", None)
+
+
 def _task_to_dict(task: Task, request: Request) -> Dict[str, Any]:
     """Convert a Task model to a CloudConvert v2 API response dict."""
     res = {
@@ -56,6 +60,7 @@ async def list_tasks(
     per_page: int = 50,
 ):
     """List tasks."""
+    current_user = _current_user(request)
     stmt = select(Task).join(Job)
     if current_user:
         stmt = stmt.where(Job.user_id == current_user.id)
@@ -82,6 +87,7 @@ async def get_task(
     db: AsyncSession = Depends(get_async_session),
 ):
     """Get a single task."""
+    current_user = _current_user(request)
     stmt = select(Task).where(Task.id == task_id)
     result = await db.execute(stmt)
     task = result.scalar_one_or_none()
@@ -102,6 +108,7 @@ async def cancel_task(
     db: AsyncSession = Depends(get_async_session),
 ):
     """Cancel a task (idempotent)."""
+    current_user = _current_user(request)
     stmt = select(Task).where(Task.id == task_id)
     result = await db.execute(stmt)
     task = result.scalar_one_or_none()

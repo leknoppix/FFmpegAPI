@@ -16,12 +16,19 @@ SKIP_AUTH = os.environ.get("APP_ENV", "development") == "development"
 bearer_scheme = HTTPBearer(auto_error=False)
 
 
+def _set_request_context(request: Request, user: Optional[User] = None, token: Optional[ApiToken] = None) -> None:
+    """Expose the authenticated principal to the endpoint without querying it twice."""
+    request.state.user = user
+    request.state.api_token = token
+
+
 async def get_current_user_optional(
     request: Request,
     credentials: Optional[HTTPAuthorizationCredentials] = Depends(bearer_scheme),
     db: AsyncSession = Depends(get_async_session),
 ) -> Optional[User]:
     """Get current user, skipping auth in dev mode."""
+    _set_request_context(request)
     if SKIP_AUTH:
         return None
 
@@ -43,15 +50,18 @@ async def get_current_user_optional(
 
     token.last_used_at = datetime.utcnow()
     await db.commit()
+    _set_request_context(request, token.user, token)
 
     return token.user
 
 
 async def get_current_user(
+    request: Request,
     credentials: Optional[HTTPAuthorizationCredentials] = Depends(bearer_scheme),
     db: AsyncSession = Depends(get_async_session),
 ) -> User:
     """Get current user, requires auth."""
+    _set_request_context(request)
     if not credentials:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
@@ -74,6 +84,7 @@ async def get_current_user(
 
     token.last_used_at = datetime.utcnow()
     await db.commit()
+    _set_request_context(request, token.user, token)
 
     return token.user
 

@@ -9,6 +9,7 @@ from app.core.auth import get_current_user_dep as get_auth_dependency
 from app.api.v2.jobs import router as jobs_router
 from app.api.v2.tasks import router as tasks_router
 from app.api.v2.audio import router as audio_router
+from app.api.v2.uploads import router as uploads_router
 from app.web.routes import router as web_router
 import os
 
@@ -41,6 +42,7 @@ auth_dep = Depends(get_auth_dependency())
 app.include_router(jobs_router, prefix=settings.api_base_path, dependencies=[auth_dep])
 app.include_router(tasks_router, prefix=settings.api_base_path, dependencies=[auth_dep])
 app.include_router(audio_router, prefix=settings.api_base_path, dependencies=[auth_dep])
+app.include_router(uploads_router, prefix=settings.api_base_path, dependencies=[auth_dep])
 
 # Include web routes for account management
 app.include_router(web_router)

@@ -36,7 +36,7 @@ async def convert_audio(
             detail=f"Unsupported output format: {output_format}",
         )
 
-    input_ext = Path(file.filename).suffix.lower()
+    input_ext = Path(file.filename or "").suffix.lower()
     if input_ext not in SUPPORTED_INPUT:
         raise HTTPException(
             status_code=400,
@@ -80,7 +80,7 @@ async def convert_audio(
     if upload_task and upload_task.get("status") == "waiting":
         # The job already has the import task waiting for upload
         # Now we'll upload the file
-        upload_dir = Path("/data/audio_uploads")
+        upload_dir = Path(settings.local_storage_path) / "audio_uploads"
         upload_dir.mkdir(parents=True, exist_ok=True)
         input_path = upload_dir / f"{job_id}{input_ext}"
         output_path = upload_dir / f"{job_id}.{output_format}"
@@ -126,7 +126,7 @@ async def convert_audio(
         }
     else:
         # Fallback: create job manually
-        upload_dir = Path("/data/audio_uploads")
+        upload_dir = Path(settings.local_storage_path) / "audio_uploads"
         upload_dir.mkdir(parents=True, exist_ok=True)
         input_path = upload_dir / f"{job_id}{input_ext}"
         output_path = upload_dir / f"{job_id}.{output_format}"
@@ -188,11 +188,29 @@ async def convert_audio(
 
 
 @router.get("/convert/{job_id}/download")
-async def download_converted(job_id: str, output_format: str = Query("mp3")):
-    """Download a converted audio file."""
-    upload_dir = Path("/data/audio_uploads")
-    output_path = upload_dir / f"{job_id}.{output_format}"
+async def download_converted(
+    job_id: str,
+    request: Request,
+    output_format: str = Query("mp3"),
+    db: AsyncSession = Depends(get_async_session),
+):
+    """Download a converted audio file belonging to the current job."""
+    from app.workers.tasks import is_safe_job_id, is_safe_output_format
 
+    if not is_safe_job_id(job_id) or not is_safe_output_format(output_format):
+        raise HTTPException(status_code=400, detail="Invalid job id or output format")
+
+    result = await db.execute(select(Job).where(Job.id == job_id))
+    job = result.scalar_one_or_none()
+    if not job:
+        raise HTTPException(status_code=404, detail="Job not found")
+
+    current_user = getattr(request.state, "user", None)
+    if current_user and job.user_id != current_user.id:
+        raise HTTPException(status_code=403, detail="Access denied")
+
+    upload_dir = Path(settings.local_storage_path) / "audio_uploads"
+    output_path = upload_dir / f"{job_id}.{output_format}"
     if not output_path.exists():
         raise HTTPException(status_code=404, detail="File not found")
 

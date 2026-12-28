@@ -16,7 +16,7 @@ class Settings(BaseSettings):
     postgres_db: str = "audio_converter"
     postgres_user: str = "audio_converter"
     postgres_password: str = "change-me"
-    database_url: str = "postgresql+psycopg2://audio_converter:change-me@postgres:5432/audio_converter"
+    database_url: str = "postgresql+asyncpg://audio_converter:change-me@postgres:5432/audio_converter"
 
     redis_url: str = "redis://redis:6379/0"
     celery_broker_url: str = "redis://redis:6379/1"

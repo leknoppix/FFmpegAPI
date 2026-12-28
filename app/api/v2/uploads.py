@@ -8,6 +8,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database.session import get_async_session
+from app.core.config import settings
 from app.models import Job, Task
 from app.workers.tasks import convert_audio_task
 
@@ -30,6 +31,10 @@ async def upload_file(
     if not job:
         raise HTTPException(status_code=404, detail="Job not found")
 
+    current_user = getattr(request.state, "user", None)
+    if current_user and job.user_id != current_user.id:
+        raise HTTPException(status_code=403, detail="Access denied")
+
     # Find import/upload task
     import_task = None
     for t in job.tasks:
@@ -41,8 +46,12 @@ async def upload_file(
         raise HTTPException(status_code=400, detail="No pending import/upload task found for this job")
 
     # Save file
-    input_ext = Path(file.filename).suffix.lower()
-    upload_dir = Path("/data/audio_uploads")
+    input_ext = Path(file.filename or "").suffix.lower()
+    supported_input = {".mp3", ".wav", ".ogg", ".flac", ".m4a", ".aac", ".wma", ".opus"}
+    if input_ext not in supported_input:
+        raise HTTPException(status_code=400, detail="Unsupported input format")
+
+    upload_dir = Path(settings.local_storage_path) / "audio_uploads"
     upload_dir.mkdir(parents=True, exist_ok=True)
     input_path = upload_dir / f"{job_id}{input_ext}"
 

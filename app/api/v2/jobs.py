@@ -17,6 +17,15 @@ from app.schemas.job import JobCreate, JobResponse, DataResponse
 
 router = APIRouter(tags=["v2 Jobs"])
 
+
+def _current_user(request: Request):
+    return getattr(request.state, "user", None)
+
+
+def _current_token(request: Request):
+    return getattr(request.state, "api_token", None)
+
+
 # Supported audio formats
 SUPPORTED_OUTPUT = {"mp3", "wav", "ogg", "flac", "m4a", "aac", "opus"}
 
@@ -82,6 +91,8 @@ async def create_job(
 ):
     """Create a new conversion job (CloudConvert v2 compatible)."""
     job_id = str(uuid.uuid4())
+    current_user = _current_user(request)
+    current_token = _current_token(request)
 
     # Create Job
     job = Job(
@@ -89,7 +100,9 @@ async def create_job(
         tag=job_in.tag,
         webhook_url=job_in.webhook_url,
         status="processing",
-        created_at=datetime.utcnow()
+        created_at=datetime.utcnow(),
+        user_id=current_user.id if current_user else None,
+        project_id=current_token.project_id if current_token else None,
     )
     db.add(job)
 
@@ -135,6 +148,7 @@ async def list_jobs(
     status: Optional[str] = None,
 ):
     """List jobs with optional filters."""
+    current_user = _current_user(request)
     stmt = select(Job)
     if current_user:
         stmt = stmt.where(Job.user_id == current_user.id)
@@ -166,6 +180,7 @@ async def get_job(
     db: AsyncSession = Depends(get_async_session),
 ):
     """Get a single job with its tasks."""
+    current_user = _current_user(request)
     stmt = select(Job).where(Job.id == job_id)
     result = await db.execute(stmt)
     job = result.scalar_one_or_none()
@@ -182,9 +197,11 @@ async def get_job(
 @router.delete("/jobs/{job_id}", status_code=204)
 async def delete_job(
     job_id: str,
+    request: Request,
     db: AsyncSession = Depends(get_async_session),
 ):
     """Delete a job."""
+    current_user = _current_user(request)
     stmt = select(Job).where(Job.id == job_id)
     result = await db.execute(stmt)
     job = result.scalar_one_or_none()

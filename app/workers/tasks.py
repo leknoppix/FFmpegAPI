@@ -104,11 +104,13 @@ def convert_audio_task(job_id: str, input_path: str, output_format: str) -> dict
     # Validate output_format against allowlist to prevent path traversal / arbitrary extensions
     if not is_safe_output_format(output_format):
         return {"status": "failed", "error": f"Invalid output format: {output_format}. Allowed: mp3, wav, ogg, flac, m4a, aac, opus"}
+    if not is_safe_job_id(job_id):
+        return {"status": "failed", "error": "Invalid job id"}
 
     from datetime import datetime
     from pathlib import Path
 
-    upload_dir = Path("/data/audio_uploads")
+    upload_dir = Path(settings.local_storage_path) / "audio_uploads"
     upload_dir.mkdir(parents=True, exist_ok=True)
 
     input_file = Path(input_path)
@@ -118,6 +120,10 @@ def convert_audio_task(job_id: str, input_path: str, output_format: str) -> dict
     db = get_sync_session()
 
     try:
+        job = db.query(Job).get(job_id)
+        if job is None:
+            return {"status": "failed", "error": "Job not found"}
+
         # Update job status to processing
         job = db.query(Job).get(job_id)
         if job:
