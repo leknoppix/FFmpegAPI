@@ -173,7 +173,7 @@ async def login_page(request: Request):
 </div>
 <button type='submit' class='btn btn-primary w-100'><i class='bi bi-box-arrow-in-right'></i> Se connecter</button>
 </form>
-<p class='mt-3 small text-muted text-center'>Utilisateur par défaut : admin@example.com / password</p>
+<p class='mt-3 small text-muted text-center'>Utilise les identifiants de l’administrateur configurés sur le serveur.</p>
 </div>
 </div>
 </div>

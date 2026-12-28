@@ -10,6 +10,7 @@ import os
 sys.path.insert(0, os.path.dirname(os.path.dirname(__file__)))
 
 from app.database.base import Base
+from app import models  # noqa: F401 - register all tables in Base.metadata
 
 # this is the Alembic Config object, which provides
 # access to the values within the .ini file in use.

@@ -43,5 +43,9 @@ class Settings(BaseSettings):
     api_compatibility_mode: str = "cloudconvert_v2"
     api_base_path: str = "/v2"
 
+    bootstrap_admin_enabled: bool = False
+    admin_email: str = "admin@example.com"
+    admin_password: str | None = None
+
 
 settings = Settings()

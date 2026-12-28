@@ -1,0 +1,117 @@
+# OpenMediaVault / Docker Compose v2
+# Place .env à côté de ce fichier. Ne commit jamais ce fichier .env.
+# L'API est le seul service publié sur l'hôte ; HTTPS doit être géré par un reverse proxy.
+
+services:
+  postgres:
+    image: "postgres:16-alpine"
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      POSTGRES_DB: "${POSTGRES_DB:-audio_converter}"
+      POSTGRES_USER: "${POSTGRES_USER:-audio_converter}"
+      POSTGRES_PASSWORD: "${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set}"
+    volumes:
+      - ffmpeg_postgres_data:/var/lib/postgresql/data
+    networks:
+      - ffmpeg
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$${POSTGRES_USER}\" -d \"$${POSTGRES_DB}\""]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
+  redis:
+    image: "redis:7-alpine"
+    restart: unless-stopped
+    volumes:
+      - ffmpeg_redis_data:/data
+    networks:
+      - ffmpeg
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  api:
+    image: "${FFMPEG_IMAGE:-leknoppix/ffmpeg-api:latest}"
+    restart: unless-stopped
+    command: ["/app/start.sh"]
+    env_file:
+      - .env
+    environment:
+      APP_ENV: "${APP_ENV:-production}"
+      APP_SECRET_KEY: "${APP_SECRET_KEY:?APP_SECRET_KEY must be set}"
+      APP_BASE_URL: "${APP_BASE_URL:-http://localhost:8000}"
+      DATABASE_URL: "${DATABASE_URL:?DATABASE_URL must be set}"
+    ports:
+      - "${API_PORT:-8000}:8000"
+    volumes:
+      - ffmpeg_data:/data
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    networks:
+      - ffmpeg
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=5)"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 30s
+
+  worker:
+    image: "${FFMPEG_IMAGE:-leknoppix/ffmpeg-api:latest}"
+    restart: unless-stopped
+    command: ["celery", "-A", "app.workers.celery_app", "worker", "--loglevel=info", "--concurrency", "${WORKER_CONCURRENCY:-2}"]
+    env_file:
+      - .env
+    environment:
+      APP_ENV: "${APP_ENV:-production}"
+      APP_SECRET_KEY: "${APP_SECRET_KEY:?APP_SECRET_KEY must be set}"
+      APP_BASE_URL: "${APP_BASE_URL:-http://localhost:8000}"
+      DATABASE_URL: "${DATABASE_URL:?DATABASE_URL must be set}"
+    volumes:
+      - ffmpeg_data:/data
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    networks:
+      - ffmpeg
+
+  scheduler:
+    image: "${FFMPEG_IMAGE:-leknoppix/ffmpeg-api:latest}"
+    restart: unless-stopped
+    command: ["celery", "-A", "app.workers.celery_app", "beat", "--loglevel=info"]
+    env_file:
+      - .env
+    environment:
+      APP_ENV: "${APP_ENV:-production}"
+      APP_SECRET_KEY: "${APP_SECRET_KEY:?APP_SECRET_KEY must be set}"
+      APP_BASE_URL: "${APP_BASE_URL:-http://localhost:8000}"
+      DATABASE_URL: "${DATABASE_URL:?DATABASE_URL must be set}"
+    volumes:
+      - ffmpeg_data:/data
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    networks:
+      - ffmpeg
+
+networks:
+  ffmpeg:
+    driver: bridge
+
+volumes:
+  ffmpeg_data:
+  ffmpeg_postgres_data:
+  ffmpeg_redis_data:
