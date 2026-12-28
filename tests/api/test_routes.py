@@ -9,6 +9,7 @@ from fastapi import HTTPException
 from app.api.v2.audio import download_converted
 from app.api.v2.jobs import delete_job, get_job, list_jobs
 from app.api.v2.tasks import list_tasks
+from app.api.v2.uploads import upload_file
 from app.main import app
 
 
@@ -103,6 +104,21 @@ async def test_delete_job_denies_another_users_job():
 
     with pytest.raises(HTTPException) as error:
         await delete_job(job_id="job-1", request=make_request(user_id=1), db=db)
+
+    assert error.value.status_code == 403
+
+
+@pytest.mark.asyncio
+async def test_upload_denies_another_users_job():
+    db = FakeAsyncSession(make_job(user_id=2))
+
+    with pytest.raises(HTTPException) as error:
+        await upload_file(
+            job_id="job-1",
+            request=make_request(user_id=1),
+            file=None,
+            db=db,
+        )
 
     assert error.value.status_code == 403
 

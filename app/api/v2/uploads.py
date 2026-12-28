@@ -19,6 +19,7 @@ router = APIRouter(tags=["v2 Uploads"])
 @router.post("/upload/{job_id}", status_code=200)
 async def upload_file(
     job_id: str,
+    request: Request,
     file: UploadFile = File(...),
     task_id: str = Form(None),
     db: AsyncSession = Depends(get_async_session),
