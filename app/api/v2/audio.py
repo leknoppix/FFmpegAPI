@@ -82,7 +82,7 @@ async def convert_audio(
         # Now we'll upload the file
         upload_dir = Path(settings.local_storage_path) / "audio_uploads"
         upload_dir.mkdir(parents=True, exist_ok=True)
-        input_path = upload_dir / f"{job_id}{input_ext}"
+        input_path = upload_dir / f"{job_id}.input{input_ext}"
         output_path = upload_dir / f"{job_id}.{output_format}"
 
         with open(input_path, "wb") as f:
@@ -128,7 +128,7 @@ async def convert_audio(
         # Fallback: create job manually
         upload_dir = Path(settings.local_storage_path) / "audio_uploads"
         upload_dir.mkdir(parents=True, exist_ok=True)
-        input_path = upload_dir / f"{job_id}{input_ext}"
+        input_path = upload_dir / f"{job_id}.input{input_ext}"
         output_path = upload_dir / f"{job_id}.{output_format}"
 
         with open(input_path, "wb") as f:

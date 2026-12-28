@@ -6,6 +6,7 @@ from datetime import datetime
 from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, Form, Request
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import selectinload
 
 from app.database.session import get_async_session
 from app.core.config import settings
@@ -24,7 +25,7 @@ async def upload_file(
 ):
     """Upload a file for a job task (CloudConvert import/upload target)."""
     # Fetch job
-    stmt = select(Job).where(Job.id == job_id)
+    stmt = select(Job).where(Job.id == job_id).options(selectinload(Job.tasks))
     result = await db.execute(stmt)
     job = result.scalar_one_or_none()
 
@@ -53,7 +54,7 @@ async def upload_file(
 
     upload_dir = Path(settings.local_storage_path) / "audio_uploads"
     upload_dir.mkdir(parents=True, exist_ok=True)
-    input_path = upload_dir / f"{job_id}{input_ext}"
+    input_path = upload_dir / f"{job_id}.input{input_ext}"
 
     with open(input_path, "wb") as f:
         content = await file.read()

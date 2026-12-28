@@ -6,6 +6,7 @@ from datetime import datetime
 from fastapi import APIRouter, Depends, HTTPException, status, Request
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import selectinload
 
 from app.core.config import settings
 from app.core.auth import get_current_user_dep as get_auth_dependency
@@ -88,7 +89,7 @@ async def get_task(
 ):
     """Get a single task."""
     current_user = _current_user(request)
-    stmt = select(Task).where(Task.id == task_id)
+    stmt = select(Task).where(Task.id == task_id).options(selectinload(Task.job))
     result = await db.execute(stmt)
     task = result.scalar_one_or_none()
 
@@ -109,7 +110,7 @@ async def cancel_task(
 ):
     """Cancel a task (idempotent)."""
     current_user = _current_user(request)
-    stmt = select(Task).where(Task.id == task_id)
+    stmt = select(Task).where(Task.id == task_id).options(selectinload(Task.job))
     result = await db.execute(stmt)
     task = result.scalar_one_or_none()
 

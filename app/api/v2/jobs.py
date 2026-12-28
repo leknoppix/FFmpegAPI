@@ -181,7 +181,7 @@ async def get_job(
 ):
     """Get a single job with its tasks."""
     current_user = _current_user(request)
-    stmt = select(Job).where(Job.id == job_id)
+    stmt = select(Job).where(Job.id == job_id).options(selectinload(Job.tasks))
     result = await db.execute(stmt)
     job = result.scalar_one_or_none()
 
@@ -202,7 +202,7 @@ async def delete_job(
 ):
     """Delete a job."""
     current_user = _current_user(request)
-    stmt = select(Job).where(Job.id == job_id)
+    stmt = select(Job).where(Job.id == job_id).options(selectinload(Job.tasks))
     result = await db.execute(stmt)
     job = result.scalar_one_or_none()
 

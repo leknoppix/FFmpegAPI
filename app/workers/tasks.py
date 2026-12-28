@@ -216,7 +216,7 @@ def convert_audio_task(job_id: str, input_path: str, output_format: str) -> dict
 @shared_task(name="app.workers.tasks.cleanup_expired_files")
 def cleanup_expired_files() -> dict:
     """Remove expired converted files based on retention policy and update DB."""
-    upload_dir = Path("/data/audio_uploads")
+    upload_dir = Path(settings.local_storage_path) / "audio_uploads"
     if not upload_dir.exists():
         return {"deleted": 0}
 

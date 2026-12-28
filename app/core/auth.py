@@ -7,6 +7,7 @@ from fastapi import Request, HTTPException, Depends, status
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
+from sqlalchemy.orm import selectinload
 from app.database.session import get_async_session
 from app.models import User, ApiToken
 
@@ -37,7 +38,7 @@ async def get_current_user_optional(
 
     token_hash = credentials.credentials
     result = await db.execute(
-        select(ApiToken).where(ApiToken.token_hash == token_hash, ApiToken.revoked == False)
+        select(ApiToken).options(selectinload(ApiToken.user)).where(ApiToken.token_hash == token_hash, ApiToken.revoked == False)
     )
     token = result.scalar_one_or_none()
 
@@ -71,7 +72,7 @@ async def get_current_user(
 
     token_hash = credentials.credentials
     result = await db.execute(
-        select(ApiToken).where(ApiToken.token_hash == token_hash, ApiToken.revoked == False)
+        select(ApiToken).options(selectinload(ApiToken.user)).where(ApiToken.token_hash == token_hash, ApiToken.revoked == False)
     )
     token = result.scalar_one_or_none()
 
